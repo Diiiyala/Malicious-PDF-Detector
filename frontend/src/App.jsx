@@ -325,7 +325,7 @@ const TERMINAL_TEXT = {
   complete: { en: 'Scan complete. Displaying report...', ar: 'اكتمل الفحص. جاري عرض التقرير...' },
   err_too_large:  { en: 'File too large, maximum size is 100 MB.', ar: 'الملف كبير جدًا، الحد الأقصى 100 ميجابايت.' },
   err_server:     { en: 'Scan failed on the server.', ar: 'فشل الفحص على الخادم.' },
-  err_connection: { en: 'Connection failed! Ensure Flask is running.', ar: 'فشل الاتصال! تأكد من تشغيل خادم Flask.' },
+  err_connection: { en: 'Could not connect. Please try again later.', ar: 'تعذر الاتصال، حاول لاحقًا.' },
 };
 
 const CATEGORY_TEXT = {
