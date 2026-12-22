@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import LightHome from './LightHome.jsx';
+import { translateRiskLevel, translateThreat } from './threatText.js';
 
 
 const Icon = {
@@ -272,7 +273,7 @@ const DETECTORS = [
   { k: 'content', icon: 'code', en: 'Content', ar: 'المحتوى', enD: 'Suspicious code, keywords and URLs', arD: 'شيفرة وكلمات وروابط مشبوهة',
     checks: [
       { tok: 'short link', sev: 'medium', en: 'Shortened link', ar: 'رابط مختصر' },
-      { tok: 'eval()', sev: 'high', en: 'Obfuscated code', ar: 'كود مموّه' },
+      { tok: 'eval()', sev: 'high', en: 'Obfuscated code', ar: 'شيفرة مموّهة' },
       { tok: 'cmd.exe', sev: 'critical', en: 'System command strings', ar: 'سلاسل نصية لأوامر النظام' },
     ] },
   { k: 'structure', icon: 'layers', en: 'Structure', ar: 'الهيكل', enD: 'Catalog, actions, streams and names', arD: 'الفهرس والإجراءات والتدفقات والأسماء',
@@ -830,7 +831,7 @@ function App() {
                             {scanResult.threats.map((threat) => (
                               <tr key={threat.id} className="hover:bg-page transition">
                                 <td className={`px-6 py-4 font-medium text-ink ${isAr ? 'text-right' : 'text-left'}`}>
-                                  <ExpandableText text={threat.name} maxLength={220} isAr={isAr} forceExpand={capturing} />
+                                  <ExpandableText text={isAr ? translateThreat(threat.name) : threat.name} maxLength={220} isAr={isAr} forceExpand={capturing} />
                                 </td>
                                 <td className="px-6 py-4 align-middle whitespace-nowrap text-center">
                                   <span className={`inline-block whitespace-nowrap text-xs px-2.5 py-1 rounded-lg bg-page border border-line text-ink-2 ${isAr ? 'font-sans' : 'font-mono'}`}>
@@ -895,7 +896,7 @@ function App() {
                       {[
                         [isAr ? 'اسم الملف' : 'File name', <span className="font-mono break-all" dir="ltr">{fileName || '—'}</span>],
                         [isAr ? 'الحجم' : 'Size', <bdi>{fmtSize(scanResult.size)}</bdi>],
-                        [isAr ? 'نسبة الخطورة' : 'Risk score', <bdi>{scanResult.overallScore}%{scanResult.riskLevel ? ` · ${scanResult.riskLevel}` : ''}</bdi>],
+                        [isAr ? 'نسبة الخطورة' : 'Risk score', <bdi>{scanResult.overallScore}%{scanResult.riskLevel ? ` · ${isAr ? translateRiskLevel(scanResult.riskLevel) : scanResult.riskLevel}` : ''}</bdi>],
                         ['SHA-256', scanResult.sha ? (
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs break-all" dir="ltr">{scanResult.sha}</span>
