@@ -221,8 +221,39 @@ def consolidate_threats(threats: list[Threat]) -> list[Threat]:
 
     return kept
 
+LOCATION_TOKEN_PATTERN = re.compile(r"[\[\],]")
+DIGITS_PATTERN = re.compile(r"(\d+)")
 FOUND_SUFFIX_PATTERN = re.compile(r"\s*\(Found:\s*'.*'\)\s*$")
 FOUND_VALUES_PATTERN = re.compile(r"\(Found:\s*'([^']+)'\)")
+
+
+def natural_key(text: str) -> list:
+    key = []
+    for part in DIGITS_PATTERN.split(text):
+        if part.isdecimal():
+            digits = part.lstrip("0")
+            key.append((0, len(digits), digits))
+        else:
+            key.append((1, 0, part))
+    return key
+
+
+def split_locations(text: str) -> list[str]:
+    parts = []
+    start = 0
+    depth = 0
+
+    for token in LOCATION_TOKEN_PATTERN.finditer(text):
+        if token.group() == "[":
+            depth += 1
+        elif token.group() == "]":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            parts.append(text[start:token.start()])
+            start = token.end()
+
+    parts.append(text[start:])
+    return parts
 
 
 def deduplicate_threats(threats: list[Threat]) -> list[Threat]:
@@ -244,7 +275,7 @@ def deduplicate_threats(threats: list[Threat]) -> list[Threat]:
                 existing.severity = t.severity
                 existing.id = t.id
 
-        for location in t.location.split(","):
+        for location in split_locations(t.location):
             location = location.strip()
             if location:
                 entry["locations"].add(location)
@@ -258,7 +289,7 @@ def deduplicate_threats(threats: list[Threat]) -> list[Threat]:
 
     for entry in grouped.values():
         threat = entry["threat"]
-        threat.location = render_capped(sorted(entry["locations"]), MAX_LOCATIONS_PER_THREAT)
+        threat.location = render_capped(sorted(entry["locations"], key=natural_key), MAX_LOCATIONS_PER_THREAT)
 
         if entry["found"]:
             values = list(entry["found"])
