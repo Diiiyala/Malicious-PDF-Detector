@@ -50,6 +50,10 @@ def analyze_all_aspects(reader, file_stream, file_content, filename, initial_str
     except Exception as e:
         logger.error(f"Extraction failed: {e}")
         content = ExtractedContent(filename=filename, raw_binary=file_content)
+        content.incomplete_modules.update({"text_extraction", "metadata"})
+
+    if reader is None:
+        content.incomplete_modules.update({"text_extraction", "structure", "metadata"})
         
     # -------------------------------------------------------------------------
     # 2. Text Fallback & Normalization
@@ -74,23 +78,33 @@ def analyze_all_aspects(reader, file_stream, file_content, filename, initial_str
     
     try:
         all_threats.extend(detect_text_anomalies(content))
-    except Exception as e: logger.error(f"Text anomaly detection failed: {e}")
+    except Exception as e:
+        logger.error(f"Text anomaly detection failed: {e}")
+        content.incomplete_modules.add("text_extraction")
 
     try:
         all_threats.extend(analyze_content(content, aggregator=aggregator))
-    except Exception as e: logger.error(f"Content analysis failed: {e}")
+    except Exception as e:
+        logger.error(f"Content analysis failed: {e}")
+        content.incomplete_modules.add("content")
 
     try:
         all_threats.extend(analyze_structure(content, reader, aggregator=aggregator))
-    except Exception as e: logger.error(f"Structure analysis failed: {e}")
+    except Exception as e:
+        logger.error(f"Structure analysis failed: {e}")
+        content.incomplete_modules.add("structure")
 
     try:
         all_threats.extend(analyze_binary(content, aggregator=aggregator))
-    except Exception as e: logger.error(f"Binary analysis failed: {e}")
+    except Exception as e:
+        logger.error(f"Binary analysis failed: {e}")
+        content.incomplete_modules.add("binary")
 
     try:
         all_threats.extend(analyze_metadata(content))
-    except Exception as e: logger.error(f"Metadata analysis failed: {e}")
+    except Exception as e:
+        logger.error(f"Metadata analysis failed: {e}")
+        content.incomplete_modules.add("metadata")
     
     # -------------------------------------------------------------------------
     # 4. Deduplication
@@ -100,7 +114,8 @@ def analyze_all_aspects(reader, file_stream, file_content, filename, initial_str
     # -------------------------------------------------------------------------
     # 5. Risk Calculation
     # -------------------------------------------------------------------------
-    score, risk_percentage, level, status = calculate_risk(unique_threats)
+    incomplete_modules = sorted(content.incomplete_modules)
+    score, risk_percentage, level, status = calculate_risk(unique_threats, complete=not incomplete_modules)
     
     # -------------------------------------------------------------------------
     # 6. Formatting Output 
@@ -132,7 +147,9 @@ def analyze_all_aspects(reader, file_stream, file_content, filename, initial_str
         "risk_score": score,
         "risk_percentage": risk_percentage,
         "risk_level": level,
-        "status": status
+        "status": status,
+        "scan_complete": not incomplete_modules,
+        "incomplete_modules": incomplete_modules
     }
     
 # ----------------------------------------------------------------------------

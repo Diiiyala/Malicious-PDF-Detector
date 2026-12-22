@@ -1,10 +1,16 @@
 import re, logging
+from pypdf.errors import LimitReachedError
 from analysis.utils.models import Threat
 from analysis.detectors.structure.collector import ThreatCollector
 from analysis.detectors.content import scan_text
 from analysis.signatures import SUSPICIOUS_STREAM_FILTERS, AA_SILENT_TRIGGERS
 
 logger = logging.getLogger(__name__)
+
+MAX_OBJECTS = 500_000
+MAX_UNINDEXED_OBJECTS = 200
+FREE_GENERATION = 65535
+OBJECT_HEADER_PATTERN = re.compile(rb"(?<!\d)(\d{1,10})\s{1,8}\d{1,5}\s{1,8}obj\b")
 
 PS_FUNC_MAX_BYTES = 256 * 1024
 PS_SPLIT_PATTERN = re.compile(r"[\s{}\[\]]+")
@@ -31,11 +37,7 @@ def resolve_script_text(value):
         value = value.get_object()
 
     if hasattr(value, "get_data"):
-        try:
-            return decode_pdf_text(value.get_data())
-        except Exception as e:
-            logger.debug("Could not decode JS stream: %s", e)
-            return None
+        return decode_pdf_text(value.get_data())
 
     if isinstance(value, bytes):
         return decode_pdf_text(value)
@@ -46,24 +48,44 @@ def resolve_script_text(value):
     return None
 
 
-def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
+def collect_object_numbers(reader, raw_binary=b""):
+    indexed = set(reader.xref_objStm)
+    for generation, entries in reader.xref.items():
+        if generation != FREE_GENERATION:
+            indexed.update(entries)
+
+    unindexed = set()
+    truncated = False
+    for match in OBJECT_HEADER_PATTERN.finditer(raw_binary):
+        number = int(match.group(1))
+        if number in indexed or number in unindexed:
+            continue
+        if len(unindexed) >= MAX_UNINDEXED_OBJECTS:
+            truncated = True
+            break
+        unindexed.add(number)
+
+    numbers = sorted(indexed) + sorted(unindexed)
+    if len(numbers) > MAX_OBJECTS:
+        truncated = True
+        numbers = numbers[:MAX_OBJECTS]
+
+    return numbers, truncated
+
+
+def analyze_streams_and_objects(reader, aggregator=None, raw_binary=b"", incomplete=None) -> list[Threat]:
     threats = []
     collector = ThreatCollector("Stream/Object")
     add_threat = collector.add
     visited_objects = set()
-    # ---------------------------------------------------------------------
-    # Retrieve all object numbers from cross-reference table
-    # ---------------------------------------------------------------------
+    all_obj_nums, truncated = collect_object_numbers(reader, raw_binary)
 
-    try:
-        all_obj_nums = reader.xref.get_object_numbers()
-    except AttributeError:
-        try:
-            size_obj = reader.trailer.get("/Size", 100)
-            all_obj_nums = range(1, int(size_obj))
-        except Exception as e:
-            logger.debug("Trailer /Size unavailable, falling back to page estimate: %s", e)
-            all_obj_nums = range(1, len(reader.pages) * 50)
+    def mark_incomplete():
+        if incomplete is not None:
+            incomplete.add("structure")
+
+    if truncated:
+        mark_incomplete()
 
     # ---------------------------------------------------------------------
     # Process Individual Objects
@@ -91,11 +113,12 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                             t.category = "Stream/Object"
                             t.location = f"{location_label} (Metadata XML)"
                             threats.append(t)
-                    except MemoryError:
+                    except (MemoryError, LimitReachedError):
                         logger.warning("Metadata stream in %s exceeded memory limits while decompressing", location_label)
                         add_threat("STR-OBJ-BOMB", 10, "Metadata stream exceeded memory limits while decompressing (Potential Decompression Bomb)", location_label)
                     except Exception as e:
-                        logger.debug("Metadata XML stream analysis failed: %s", e)
+                        logger.warning("Metadata XML stream analysis failed: %s", e)
+                        mark_incomplete()
 
                 # 2. FontMatrix Injection Detection (CVE-2024-4367)
                 if "/FontMatrix" in obj:
@@ -119,7 +142,14 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                     if js_content is None:
                         js_content = obj.get("/JavaScript")
 
-                    content_to_scan = resolve_script_text(js_content)
+                    content_to_scan = None
+                    try:
+                        content_to_scan = resolve_script_text(js_content)
+                    except (MemoryError, LimitReachedError):
+                        add_threat("STR-OBJ-BOMB", 10, "JavaScript stream exceeded memory limits while decompressing (Potential Decompression Bomb)", location_label)
+                    except Exception as e:
+                        logger.warning("Could not decode JS stream: %s", e)
+                        mark_incomplete()
 
                     if not content_to_scan or not content_to_scan.strip():
                         logger.debug("No script text carried by /JS entry in %s", location_label)
@@ -134,7 +164,8 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                                 t.location = f"{location_label} (JS Stream)"
                                 threats.append(t)
                         except Exception as e:
-                            logger.debug("JS stream analysis failed: %s", e)
+                            logger.warning("JS stream analysis failed: %s", e)
+                            mark_incomplete()
 
 
                 # 5. XFA / FormCalc Injection
@@ -153,11 +184,12 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                                 t.category = "Stream/Object"
                                 t.location = f"{location_label} (XFA Stream)"
                                 threats.append(t)
-                    except MemoryError:
+                    except (MemoryError, LimitReachedError):
                         logger.warning("XFA stream in %s exceeded memory limits while decompressing", location_label)
                         add_threat("STR-OBJ-BOMB", 10, "XFA stream exceeded memory limits while decompressing (Potential Decompression Bomb)", location_label)
                     except Exception as e:
-                        logger.debug("XFA stream analysis failed: %s", e)
+                        logger.warning("XFA stream analysis failed: %s", e)
+                        mark_incomplete()
 
                 # 6. PostScript Calculator Function (Type 4) Injection
                 if obj.get("/FunctionType") == 4 and hasattr(obj, "get_data"):
@@ -179,10 +211,11 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                             t.category = "Stream/Object"
                             t.location = f"{location_label} (PostScript Function)"
                             threats.append(t)
-                    except MemoryError:
+                    except (MemoryError, LimitReachedError):
                         add_threat("STR-OBJ-BOMB", 10, "PostScript function stream exceeded memory limits while decompressing (Potential Decompression Bomb)", location_label)
                     except Exception as e:
-                        logger.debug("PostScript function analysis failed: %s", e)
+                        logger.warning("PostScript function analysis failed: %s", e)
+                        mark_incomplete()
 
                 # 7. Suspicious Compression Filters
                 filt = obj.get("/Filter")
@@ -195,6 +228,7 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                                 add_threat("STR-OBJ-SUSP-FILTER", 8, f"Suspicious stream filter ({f_name}) detected", location_label)
 
                 # 8. Deep EmbeddedFile Stream Scan (HTML / JS Carriers)
+                is_image = obj.get("/Subtype") == "/Image" and obj.get("/Type") != "/EmbeddedFile"
                 if obj.get("/Type") == "/EmbeddedFile" or "/Subtype" in obj:
                     try:
                         if hasattr(obj, "get_data"):
@@ -213,11 +247,14 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                                         t.category = "Stream/Object"
                                         t.location = f"{location_label} (Embedded File)"
                                         threats.append(t)
-                    except MemoryError:
+                    except (MemoryError, LimitReachedError):
                         logger.warning("Embedded-file stream in %s exceeded memory limits while decompressing", location_label)
-                        add_threat("STR-OBJ-BOMB", 10, "Embedded-file stream exceeded memory limits while decompressing (Potential Decompression Bomb)", location_label)
+                        if not is_image:
+                            add_threat("STR-OBJ-BOMB", 10, "Embedded-file stream exceeded memory limits while decompressing (Potential Decompression Bomb)", location_label)
                     except Exception as e:
-                        logger.debug("Embedded-file stream analysis failed: %s", e)
+                        logger.warning("Embedded-file stream analysis failed: %s", e)
+                        if not is_image:
+                            mark_incomplete()
 
                 # 9. Recursive Traversal of Nested Objects / Arrays
                 for key, value in obj.items():
@@ -255,7 +292,8 @@ def analyze_streams_and_objects(reader, aggregator=None) -> list[Threat]:
                     process_obj(item, f"{location_label} (Element {index})")
 
         except Exception as e:
-            logger.debug("Object processing failed for %s: %s", location_label, e)
+            logger.warning("Object processing failed for %s: %s", location_label, e)
+            mark_incomplete()
 
     # ---------------------------------------------------------------------
     # Iterate Through All PDF Objects

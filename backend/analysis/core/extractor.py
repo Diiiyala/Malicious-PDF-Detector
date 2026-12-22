@@ -20,10 +20,13 @@ def extract_all_data(reader, raw_file_content, filename) -> ExtractedContent:
             content.visual_anomalies = text_data["anomalies"]
             content.image_only_pages = text_data["image_only_pages"]
             content.has_malformed_pages_tree = text_data["malformed_tree"]
+            if text_data["incomplete"]:
+                content.incomplete_modules.add("text_extraction")
             
         except Exception as e:
             logger.warning("Text extraction failed: %s", e)
             content.extracted_text = ""
+            content.incomplete_modules.add("text_extraction")
         
     # 3. URI
     for raw_uri, _ in LiteralScan(raw_file_content, rb'/URI\s*\('):

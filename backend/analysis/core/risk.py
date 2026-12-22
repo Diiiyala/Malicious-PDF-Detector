@@ -12,7 +12,7 @@ STATUS_SAFE = "safe"
 STATUS_WARNING = "warning"
 STATUS_DANGER = "danger"
 
-def calculate_risk(threats: list[Threat]):
+def calculate_risk(threats: list[Threat], complete: bool = True):
 
     score = 0
     scored_per_id = {}
@@ -42,5 +42,9 @@ def calculate_risk(threats: list[Threat]):
         status = STATUS_DANGER
     else:
         status = STATUS_WARNING
+
+    if not complete and status == STATUS_SAFE:
+        status = STATUS_WARNING
+        level = "UNKNOWN"
 
     return score, risk_percentage, level, status

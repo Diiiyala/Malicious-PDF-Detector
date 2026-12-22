@@ -1,3 +1,4 @@
+import logging
 from analysis.utils.models import ExtractedContent, Threat
 from analysis.detectors.structure.header import analyze_header
 from analysis.detectors.structure.catalog import analyze_catalog
@@ -11,6 +12,7 @@ from analysis.detectors.structure.evasion import (
     build_name_obfuscation_threats,
 )
 
+logger = logging.getLogger(__name__)
 
 def _resolve_root(reader):
     try:
@@ -28,7 +30,9 @@ def analyze_structure(content: ExtractedContent, reader, aggregator=None) -> lis
         evasion_threats, conflicting_targets = analyze_dict_evasion(content.raw_binary)
         threats += evasion_threats
         name_records = scan_name_obfuscation(content.raw_binary)
-    except Exception:
+    except Exception as e:
+        logger.warning("Evasion analysis failed: %s", e)
+        content.incomplete_modules.add("structure")
         conflicting_targets = []
 
     if reader is None:
@@ -36,24 +40,31 @@ def analyze_structure(content: ExtractedContent, reader, aggregator=None) -> lis
 
     root = _resolve_root(reader)
 
-    threats += analyze_catalog(root, aggregator)
-    threats += analyze_names(root)
+    if root is None:
+        content.incomplete_modules.add("structure")
+
+    threats += analyze_catalog(root, aggregator, content.incomplete_modules)
+    threats += analyze_names(root, content.incomplete_modules)
 
     merged_names = set()
     try:
         threats += perform_action_analysis(
             reader, root, aggregator, conflicting_targets,
-            name_obfuscation_index(name_records), merged_names,
+            name_obfuscation_index(name_records), merged_names, content.incomplete_modules,
         )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Action analysis failed: %s", e)
+        content.incomplete_modules.add("structure")
 
     threats += build_name_obfuscation_threats(name_records, merged_names)
 
     try:
-        threats += analyze_streams_and_objects(reader, aggregator)
-    except Exception:
-        pass
+        threats += analyze_streams_and_objects(
+            reader, aggregator, content.raw_binary, content.incomplete_modules
+        )
+    except Exception as e:
+        logger.warning("Stream analysis failed: %s", e)
+        content.incomplete_modules.add("structure")
 
     if content.has_encryption:
         threats.append(Threat(

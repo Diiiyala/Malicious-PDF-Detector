@@ -33,7 +33,7 @@ The detector checks for embedded JavaScript, automatic actions, suspicious links
 1. **Upload**: The frontend sends the PDF to the Flask backend (`POST /upload`).
 2. **Parse and recover**: `load_pdf` parses the file with `pypdf`. If parsing fails, it attempts a repair pass with `pikepdf`, appends the decompressed stream content (capped at 200 MB) to the bytes that are scanned, and records a finding that the structure was malformed.
 3. **Extract and normalize**: Text, metadata, and `/URI` strings are extracted. Text comes from `pypdf` (with `pdfminer.six` as a fallback), and is then normalized to reveal obfuscated content (PDF `#xx` name escapes, `\uXXXX`/`\xXX`/octal escapes, string concatenation, `atob()`, Base64 layers, and similar).
-4. **Analyze**: Five detector modules inspect the parsed document, extracted content, and raw bytes. They run one after another, and a failure in one detector is logged without stopping the others.
+4. **Analyze**: Five detector modules inspect the parsed document, extracted content, and raw bytes. They run one after another, and a failure in one detector does not stop the others. The result is then marked as incomplete and is never reported as `safe`.
 5. **Consolidate and score**: Duplicate findings are merged (locations and matched values are combined and capped), redundant URI findings already covered by stronger ones are absorbed, and a weighted risk score is calculated.
 6. **Display results**: The frontend presents the risk assessment, categorized findings, extracted scripts, and file details.
 
@@ -57,8 +57,10 @@ The assessment includes:
 | ----------------- | ----------------------------------------------------------------- |
 | `risk_score`      | Sum of the severities of the scored findings                      |
 | `risk_percentage` | Score capped to a `0` to `100` scale                              |
-| `risk_level`      | `LOW RISK`, `MEDIUM RISK`, or `HIGH RISK`                         |
+| `risk_level`      | `LOW RISK`, `MEDIUM RISK`, `HIGH RISK`, or `UNKNOWN`              |
 | `status`          | `safe`, `warning`, or `danger`                                    |
+| `scan_complete`   | `false` when a check failed or part of the file was not analyzed  |
+| `incomplete_modules` | The modules that did not finish                                |
 
 Thresholds:
 
@@ -188,6 +190,8 @@ curl -X POST http://localhost:5000/upload \
   "risk_percentage": 0,
   "risk_level": "LOW RISK",
   "status": "safe",
+  "scan_complete": true,
+  "incomplete_modules": [],
   "findings": {
     "content": { "results": [], "count": 0 },
     "structure": { "results": [], "count": 0 },

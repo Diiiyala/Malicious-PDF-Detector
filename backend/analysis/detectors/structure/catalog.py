@@ -1,11 +1,12 @@
 import re, logging
+from pypdf.errors import LimitReachedError
 from analysis.utils.models import Threat
 from analysis.detectors.content import scan_text
 from analysis.detectors.structure.names import is_plain_attachment, PLAIN_ATTACHMENT_SEVERITY
 
 logger = logging.getLogger(__name__)
 
-def analyze_catalog(root, aggregator=None) -> list[Threat]:
+def analyze_catalog(root, aggregator=None, incomplete=None) -> list[Threat]:
 
     threats = []
     
@@ -65,7 +66,7 @@ def analyze_catalog(root, aggregator=None) -> list[Threat]:
                                                 ct.location = f"Inside embedded file: {f_name}"
                                                 threats.append(ct)
 
-                                    except MemoryError:
+                                    except (MemoryError, LimitReachedError):
                                         scan_status = " [Scan Failed: Decompression Bomb Suspected]"
                                         threats.append(Threat(
                                             id="STR-AF-BOMB", category="Structure", severity=10,
@@ -91,7 +92,9 @@ def analyze_catalog(root, aggregator=None) -> list[Threat]:
                         description="PDF 2.0 Associated Files (/AF) detected (Failed to parse details)", location="Root Catalog"
                     ))
 
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Catalog analysis failed: %s", e)
+        if incomplete is not None:
+            incomplete.add("structure")
 
     return threats

@@ -13,6 +13,7 @@ def extract_text_and_visuals(reader):
     visual_anomalies = []
     image_only_pages = []
     has_malformed_tree = False
+    incomplete = False
     page_bounds = DEFAULT_PAGE_BOUNDS
 
     # -------------------------------------------------------------------------
@@ -89,6 +90,7 @@ def extract_text_and_visuals(reader):
             try:
                 page.extract_text(visitor_text=text_inspection_visitor)
             except Exception:
+                incomplete = True
                 continue
 
             text_count_after = len(full_text)
@@ -98,12 +100,14 @@ def extract_text_and_visuals(reader):
 
     except Exception:
         logger.exception("Text Analysis collapsed during extraction")
+        incomplete = True
 
     return {
         "text": "".join(full_text),
         "anomalies": visual_anomalies,
         "image_only_pages": image_only_pages,
-        "malformed_tree": has_malformed_tree
+        "malformed_tree": has_malformed_tree,
+        "incomplete": incomplete
     }
 
 # -------------------------------------------------------------------------

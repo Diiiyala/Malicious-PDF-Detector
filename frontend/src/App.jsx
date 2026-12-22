@@ -458,6 +458,7 @@ function App() {
           scannedAt: Date.now(),
           sha: fileSha,
           riskLevel: data.risk_level || '',
+          incomplete: data.scan_complete === false,
           overallScore: data.risk_percentage || 0,
           threats: parsedThreats,
           extractedScripts: data.extracted_scripts || [],
@@ -746,12 +747,16 @@ function App() {
                 {/* Verdict + score tiles */}
                 {(() => {
                   const t = tones[scanResult.status] || tones.danger;
-                  const headline = scanResult.status === 'safe'
+                  const headline = scanResult.incomplete && scanResult.riskLevel === 'UNKNOWN'
+                    ? (isAr ? 'الفحص غير مكتمل' : 'Scan Incomplete')
+                    : scanResult.status === 'safe'
                     ? (isAr ? 'لا توجد مؤشرات خطرة' : 'No Risky Indicators')
                     : scanResult.status === 'warning'
                     ? (isAr ? 'تهديدات محتملة' : 'Possible Threats Detected')
                     : (isAr ? 'تم اكتشاف تهديدات!' : 'Threats Detected!');
-                  const sub = scanResult.status === 'safe'
+                  const sub = scanResult.incomplete && scanResult.riskLevel === 'UNKNOWN'
+                    ? (isAr ? 'لا يمكن الحكم على سلامة هذا الملف.' : 'The safety of this file could not be determined.')
+                    : scanResult.status === 'safe'
                     ? (isAr ? 'لم يُعثر على ما يدل على ضرر. الملاحظات أدناه للاطلاع فقط.' : 'Nothing harmful was found. The observations below are for your information only.')
                     : scanResult.status === 'warning'
                     ? (isAr ? 'يحتوي هذا الملف على روابط أو عناصر منخفضة الخطورة يجب الانتباه لها.' : 'This file contains low-risk elements or links worth reviewing.')
@@ -767,6 +772,12 @@ function App() {
                         </div>
                         <h2 className={`text-3xl font-display font-bold mb-2 ${scanResult.status === 'safe' ? t.text : ''}`} style={scanResult.status === 'safe' ? undefined : { color: scanResult.status === 'warning' ? '#F5A524' : '#EF4B5B' }}>{headline}</h2>
                         <p className="text-ink-3">{sub}</p>
+                        {scanResult.incomplete && (
+                          <p className="mt-3 inline-flex items-start gap-2 font-semibold text-warn" role="alert">
+                            <Icon.alert className="w-5 h-5 shrink-0 mt-0.5" />
+                            <span>{isAr ? 'تعذر إكمال بعض الفحوصات، وقد توجد تهديدات لم تظهر في النتيجة.' : 'Some checks could not be completed, so threats may be missing from this result.'}</span>
+                          </p>
+                        )}
                       </div>
 
                       <div className="px-8 py-5 md:px-14 flex flex-col items-center justify-center shrink-0">

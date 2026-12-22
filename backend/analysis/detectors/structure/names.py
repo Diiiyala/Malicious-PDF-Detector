@@ -12,7 +12,7 @@ PLAIN_ATTACHMENT_SEVERITY = 4
 
 WHITELIST = ["/Dests", "/AP", "/Pages", "/Templates", "/IDS", "/URLS"]
 
-def analyze_names(root) -> list[Threat]:
+def analyze_names(root, incomplete=None) -> list[Threat]:
 
     threats = []
     js_scripts = set()
@@ -54,8 +54,10 @@ def analyze_names(root) -> list[Threat]:
                     description=f"Unknown NameTree entries found: {sorted(unknown_items)}", location="NameTree"
                 ))
 
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("NameTree analysis failed: %s", e)
+        if incomplete is not None:
+            incomplete.add("structure")
 
     return threats
 

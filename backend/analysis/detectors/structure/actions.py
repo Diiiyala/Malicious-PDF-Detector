@@ -34,7 +34,7 @@ def is_plain_destination(obj) -> bool:
 
 
 def perform_action_analysis(reader, root, aggregator=None, conflicting_targets=None,
-                            obfuscated_names=None, merged_names=None) -> list[Threat]:
+                            obfuscated_names=None, merged_names=None, incomplete=None) -> list[Threat]:
     collector = ThreatCollector("Action/Trigger")
     add_threat = collector.add
 
@@ -271,11 +271,15 @@ def perform_action_analysis(reader, root, aggregator=None, conflicting_targets=N
                     add_threat("STR-ACT-CLICKJACK-GRID", 12, "Clickjacking Suspicious invisible button grid detected", loc_str)
 
             except Exception as page_error:
-                logger.debug("Annotation analysis aborted on %s: %s", loc_str, page_error)
+                logger.warning("Annotation analysis aborted on %s: %s", loc_str, page_error)
+                if incomplete is not None:
+                    incomplete.add("structure")
                 continue
 
     except Exception as e:
-        logger.debug("Could not iterate document pages: %s", e)
+        logger.warning("Could not iterate document pages: %s", e)
+        if incomplete is not None:
+            incomplete.add("structure")
         add_threat("STR-ACT-ERROR", 2, "Could not access document pages array", "Document Body")
 
     # Analyze AcroForm
@@ -303,14 +307,18 @@ def perform_action_analysis(reader, root, aggregator=None, conflicting_targets=N
                         desc = f"Form Field Action (/{a_type_clean}) pointing to: ({extracted_path})" if extracted_path else f"Form Field Action (/{a_type_clean})"
                         add_threat("STR-ACT-FORM-ACTION", 5, desc, f"Field: {field_name}")
     except Exception as e:
-        logger.debug("Form field action analysis failed: %s", e)
+        logger.warning("Form field action analysis failed: %s", e)
+        if incomplete is not None:
+            incomplete.add("structure")
 
     # Analyze Outlines
     try:
         if root and "/Outlines" in root:
             check_outlines_recursive(root["/Outlines"].get_object(), add_threat)
     except Exception as e:
-        logger.debug("Outlines analysis failed: %s", e)
+        logger.warning("Outlines analysis failed: %s", e)
+        if incomplete is not None:
+            incomplete.add("structure")
 
     return collector.render()
 
