@@ -6,7 +6,7 @@ from analysis.detectors.structure.names import is_plain_attachment, PLAIN_ATTACH
 
 logger = logging.getLogger(__name__)
 
-def analyze_catalog(root, aggregator=None, incomplete=None) -> list[Threat]:
+def analyze_catalog(root, aggregator=None, incomplete=None, scanned_files=None) -> list[Threat]:
 
     threats = []
     
@@ -49,7 +49,7 @@ def analyze_catalog(root, aggregator=None, incomplete=None) -> list[Threat]:
                                 ef_dict = af_obj["/EF"].get_object()
                                 if "/F" in ef_dict:
                                     emb_obj = ef_dict["/F"].get_object()
-                                    f_type = emb_obj.get("/Subtype", "Unknown").replace("/", "")
+                                    f_type = str(emb_obj.get("/Subtype", "Unknown")).removeprefix("/")
 
                                     try:
                                         embedded_data = emb_obj.get_data()
@@ -57,6 +57,10 @@ def analyze_catalog(root, aggregator=None, incomplete=None) -> list[Threat]:
                                             decoded_text = embedded_data.decode('utf-8', errors='ignore')
 
                                             content_threats = scan_text(decoded_text, aggregator=aggregator)
+
+                                            reference = getattr(emb_obj, "indirect_reference", None)
+                                            if scanned_files is not None and reference is not None:
+                                                scanned_files.add(reference.idnum)
 
                                             if content_threats:
                                                 af_plain = False

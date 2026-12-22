@@ -45,7 +45,8 @@ def analyze_structure(content: ExtractedContent, reader, aggregator=None) -> lis
 
     content.has_plain_open_action = has_plain_open_action(root)
 
-    threats += analyze_catalog(root, aggregator, content.incomplete_modules)
+    scanned_files = set()
+    threats += analyze_catalog(root, aggregator, content.incomplete_modules, scanned_files)
     threats += analyze_names(root, content.incomplete_modules)
 
     merged_names = set()
@@ -62,7 +63,7 @@ def analyze_structure(content: ExtractedContent, reader, aggregator=None) -> lis
 
     try:
         threats += analyze_streams_and_objects(
-            reader, aggregator, content.raw_binary, content.incomplete_modules
+            reader, aggregator, content.raw_binary, content.incomplete_modules, scanned_files
         )
     except Exception as e:
         logger.warning("Stream analysis failed: %s", e)

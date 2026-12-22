@@ -76,7 +76,7 @@ def collect_object_numbers(reader, raw_binary=b""):
     return numbers, truncated
 
 
-def analyze_streams_and_objects(reader, aggregator=None, raw_binary=b"", incomplete=None) -> list[Threat]:
+def analyze_streams_and_objects(reader, aggregator=None, raw_binary=b"", incomplete=None, scanned_files=()) -> list[Threat]:
     threats = []
     collector = ThreatCollector("Stream/Object")
     add_threat = collector.add
@@ -261,7 +261,9 @@ def analyze_streams_and_objects(reader, aggregator=None, raw_binary=b"", incompl
                                     if aggregator:
                                         aggregator.add_script(decoded_stream_text, f"{location_label} (Embedded)", script_type="Embedded HTML/JS Payload")
 
-                                    emb_threats = scan_text(decoded_stream_text, aggregator=aggregator)
+                                    reference = getattr(obj, "indirect_reference", None)
+                                    already_scanned = reference is not None and reference.idnum in scanned_files
+                                    emb_threats = [] if already_scanned else scan_text(decoded_stream_text, aggregator=aggregator)
                                     for t in emb_threats:
                                         t.category = "Stream/Object"
                                         t.location = f"{location_label} (Embedded File)"
