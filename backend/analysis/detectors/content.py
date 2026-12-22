@@ -7,17 +7,29 @@ from analysis.utils.text_metrics import calculate_entropy
 from analysis.signatures import EXEC_PATTERNS, SYSTEM_THREATS, B64_PATTERN, BTC_ADDRESS
 
 MAX_MATCHES_PER_PATTERN = 25
+PAGE_TEXT_SEVERITY = 3
+PAGE_TEXT_THREATS = {"Ransomware Indicators", "EICAR Standard Anti-Virus Test File"}
 
-def scan_text(text: str, aggregator=None) -> list[Threat]:
+def scan_text(text: str, aggregator=None, page_text=False) -> list[Threat]:
     if not text:
         return []
-    return _analyze_text_recursive(text, depth=0, aggregator=aggregator)
+    return _analyze_text_recursive(text, depth=0, aggregator=aggregator, page_text=page_text)
 
 
 def analyze_content(content: ExtractedContent, aggregator=None) -> list[Threat]:
-    return scan_text(content.extracted_text, aggregator=aggregator)
+    page_text = not content.text_is_raw and not content.visual_anomalies
+    return scan_text(content.extracted_text, aggregator=aggregator, page_text=page_text)
 
-def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]:
+def mention_threat(label: str) -> Threat:
+    return Threat(
+        id="CONT-TEXT-MENTION",
+        category="Content",
+        severity=PAGE_TEXT_SEVERITY,
+        description=f"Code-related text written on the page, not executable content (Found: '{label}')",
+        location="Page Text"
+    )
+
+def _analyze_text_recursive(text: str, depth=0, aggregator=None, page_text=False) -> list[Threat]:
     if depth > 2: return []
     
     threats = []
@@ -28,7 +40,7 @@ def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]
     # 1. Links Analysis
     # ---------------------------------------------------------------------
     
-    link_findings, link_indicators, unc_paths, _ = analyze_links(text)
+    link_findings, link_indicators, unc_paths, _ = analyze_links(text, page_text=page_text)
     
     for lf in link_findings:
         severity = 10 if "UNC" in lf else 6
@@ -47,6 +59,10 @@ def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]
 
     for pattern, (label, severity) in EXEC_PATTERNS.items():
         if re.search(pattern, text, re.IGNORECASE):
+            if page_text:
+                threats.append(mention_threat(label))
+                continue
+
             indicators["execution"] = True
             threats.append(Threat(
                 id="CONT-EXEC-PATTERN", 
@@ -61,7 +77,7 @@ def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]
     # ---------------------------------------------------------------------
 
     compact = re.sub(r'\s+', '', text).lower()
-    if check_obfuscation(text, compact):
+    if not page_text and check_obfuscation(text, compact):
         for key in ["eval", "exec", "unescape"]:
             if key in compact and not re.search(rf"\b{key}\b", text):
                 indicators["obfuscation"] = True
@@ -81,7 +97,11 @@ def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]
     has_aa = bool(re.search(r"/AA", text, re.IGNORECASE))
     has_gotoe = bool(re.search(r"/GoToE", text, re.IGNORECASE))
 
-    if has_open_action and has_aa:
+    if page_text:
+        for found, label in ((has_open_action, "/OpenAction"), (has_gotoe, "/GoToE")):
+            if found:
+                threats.append(mention_threat(label))
+    elif has_open_action and has_aa:
         threats.append(Threat(id="CONT-TRIG-MULTI", category="Content", severity=10, description="Multiple execution triggers (/OpenAction & /AA)", location=f"Layer {depth}"))
         indicators["execution"] = True
     elif has_open_action:
@@ -102,6 +122,11 @@ def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]
         for p in patterns:
             for match in islice(re.finditer(p, text, re.IGNORECASE), MAX_MATCHES_PER_PATTERN):
                 matched_str = match.group(0).strip()
+
+                if page_text and threat_name not in PAGE_TEXT_THREATS:
+                    threats.append(mention_threat(matched_str))
+                    continue
+
                 threats.append(Threat(
                     id=f"CONT-SYS-{threat_name[:4].upper()}", 
                     category="Content", 
@@ -119,7 +144,7 @@ def _analyze_text_recursive(text: str, depth=0, aggregator=None) -> list[Threat]
     # 6. XML / XXE / XFA SOAP Payload Capture
     # ---------------------------------------------------------------------
 
-    if aggregator:
+    if aggregator and not page_text:
         text_lower = text.lower()
         if any(k in text_lower for k in ["<?xml", "<!doctype", "<xdp:xdp", "method=\"soap\"", "soapaction"]):
             if any(re.search(p, text, re.IGNORECASE) for p in SYSTEM_THREATS["XXE Injection Attempt"][0]):

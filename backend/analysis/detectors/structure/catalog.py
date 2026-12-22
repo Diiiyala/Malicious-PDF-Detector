@@ -1,6 +1,7 @@
 import re, logging
 from analysis.utils.models import Threat
 from analysis.detectors.content import scan_text
+from analysis.detectors.structure.names import is_plain_attachment, PLAIN_ATTACHMENT_SEVERITY
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +33,13 @@ def analyze_catalog(root, aggregator=None) -> list[Threat]:
             if "/AF" in root:
                 af_list = root["/AF"]
                 af_details = []
+                af_plain = True
 
                 try:
                     for af_ref in af_list:
                         af_obj = af_ref.get_object()
                         if af_obj:
+                            af_plain = af_plain and is_plain_attachment(af_obj)
                             f_name = af_obj.get("/F", "Unknown")
                             f_type = "Unknown"
                             scan_status = ""
@@ -53,6 +56,9 @@ def analyze_catalog(root, aggregator=None) -> list[Threat]:
                                             decoded_text = embedded_data.decode('utf-8', errors='ignore')
 
                                             content_threats = scan_text(decoded_text, aggregator=aggregator)
+
+                                            if content_threats:
+                                                af_plain = False
 
                                             for ct in content_threats:
                                                 ct.category = "Structure"
@@ -74,7 +80,8 @@ def analyze_catalog(root, aggregator=None) -> list[Threat]:
                     if af_details:
                         details_str = ", ".join(af_details)
                         threats.append(Threat(
-                            id="STR-ROOT-AF", category="Structure", severity=12,
+                            id="STR-ROOT-AF", category="Structure",
+                            severity=PLAIN_ATTACHMENT_SEVERITY if af_plain else 12,
                             description=f"PDF 2.0 Associated Files (/AF) detected: ({details_str})", location="Root Catalog"
                         ))
                 except Exception as e:

@@ -324,6 +324,8 @@ const TERMINAL_TEXT = {
   analyze:  { en: 'Analyzing structure and metadata...', ar: 'جاري تحليل الهيكل والبيانات الوصفية...' },
   complete: { en: 'Scan complete. Displaying report...', ar: 'اكتمل الفحص. جاري عرض التقرير...' },
   err_too_large:  { en: 'File too large, maximum size is 100 MB.', ar: 'الملف كبير جدًا، الحد الأقصى 100 ميجابايت.' },
+  err_empty_file: { en: 'This file is empty.', ar: 'هذا الملف فارغ.' },
+  err_not_pdf:    { en: 'This file is not a valid PDF.', ar: 'هذا الملف ليس ملف PDF صالحًا.' },
   err_server:     { en: 'Scan failed on the server.', ar: 'فشل الفحص على الخادم.' },
   err_connection: { en: 'Could not connect. Please try again later.', ar: 'تعذر الاتصال، حاول لاحقًا.' },
 };
@@ -404,9 +406,10 @@ function App() {
       formData.append("file", file);
       const response = await fetch("http://localhost:5000/upload", { method: "POST", body: formData });
       if (!response.ok) {
-        let serverMsg = "";
-        try { serverMsg = (await response.json())?.error || ""; } catch { /* no JSON body */ }
-        const err = new Error(serverMsg || "Scan failed on server");
+        let body = null;
+        try { body = await response.json(); } catch { /* no JSON body */ }
+        const err = new Error(body?.error || "Scan failed on server");
+        err.code = body?.code;
         err.serverReached = true;
         err.tooLarge = response.status === 413;
         throw err;
@@ -465,6 +468,7 @@ function App() {
     } catch (error) {
       progressTimers.forEach(clearTimeout);
       const code = error?.tooLarge ? 'err_too_large'
+        : TERMINAL_TEXT[`err_${error?.code}`] ? `err_${error.code}`
         : error?.serverReached ? 'err_server'
         : 'err_connection';
       setScanFailed(true);

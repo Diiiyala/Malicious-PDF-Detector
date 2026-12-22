@@ -1,4 +1,4 @@
-import logging, os
+import logging, os, re
 
 try:
     import resource
@@ -14,6 +14,7 @@ from analysis.core.analyzer import analyze_all_aspects
 from analysis.core.loader import load_pdf
 
 MAX_UPLOAD_MB = 100
+PDF_MARKER = re.compile(rb"%PDF-|\d\s+obj\b|\bstartxref\b|\btrailer\b")
 MAX_PROCESS_MEMORY_MB = int(os.environ.get("MAX_PROCESS_MEMORY_MB", 1536))
 
 logging.basicConfig(
@@ -72,6 +73,12 @@ def upload_file():
 
     try:
         raw_file_content = file.read()
+
+        if not raw_file_content:
+            return jsonify({"error": "The file is empty.", "code": "empty_file"}), 400
+
+        if not PDF_MARKER.search(raw_file_content):
+            return jsonify({"error": "The file is not a valid PDF.", "code": "not_pdf"}), 400
 
         reader, file_stream, current_content_to_analyze, initial_structure_findings = load_pdf(
             raw_file_content, filename=file.filename

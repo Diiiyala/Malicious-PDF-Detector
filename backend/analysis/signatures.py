@@ -21,6 +21,8 @@ MALICIOUS_PARAMS = [
     "steal", "script",
 ]
 
+PAGE_TEXT_GENERIC_WORDS = {"download", "script", "php", "cookie"}
+
 # 1.2 general text / threat vocabulary
 
 SUSPICIOUS_WORDS = [
@@ -77,6 +79,14 @@ DECOY_EXTENSIONS = {
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv",
     "jpg", "jpeg", "png", "gif", "zip",
 }
+PLAIN_TEXT_EXTENSIONS = {"xml", "txt", "csv", "json"}
+PLAIN_IMAGE_MAGIC = {
+    "png": (b"\x89PNG",),
+    "jpg": (b"\xff\xd8\xff",),
+    "jpeg": (b"\xff\xd8\xff",),
+    "gif": (b"GIF8",),
+}
+ACTIVE_MARKUP = (b"<script", b"<html", b"javascript:", b"<!entity", b"<!doctype", b"<?xml-stylesheet")
 BIDI_CONTROL_CHARS = "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 EXECUTABLE_MAGIC = {
     b"MZ": "Windows executable (MZ)",

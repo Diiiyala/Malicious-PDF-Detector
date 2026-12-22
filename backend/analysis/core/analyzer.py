@@ -63,6 +63,7 @@ def analyze_all_aspects(reader, file_stream, file_content, filename, initial_str
         except Exception as e:
             logger.warning(f"pdfminer fallback failed: {e}")
             content.extracted_text = file_content.decode('utf-8', errors='ignore')
+            content.text_is_raw = True
 
     if content.extracted_text:
         content.extracted_text = normalize_all(content.extracted_text, aggregator=aggregator)

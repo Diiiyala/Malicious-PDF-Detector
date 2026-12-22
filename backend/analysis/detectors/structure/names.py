@@ -3,9 +3,12 @@ from analysis.utils.models import Threat
 from analysis.signatures import (
     SUSPICIOUS_NAME_KEYS, EXECUTABLE_EXTENSIONS, MACRO_EXTENSIONS, DECOY_EXTENSIONS,
     BIDI_CONTROL_CHARS, EXECUTABLE_MAGIC,
+    PLAIN_TEXT_EXTENSIONS, PLAIN_IMAGE_MAGIC, ACTIVE_MARKUP,
 )
 
 logger = logging.getLogger(__name__)
+
+PLAIN_ATTACHMENT_SEVERITY = 4
 
 WHITELIST = ["/Dests", "/AP", "/Pages", "/Templates", "/IDS", "/URLS"]
 
@@ -38,7 +41,10 @@ def analyze_names(root) -> list[Threat]:
                 ))
             if embedded_files:
                 threats.append(Threat(
-                    id="STR-NAMES-EMBEDDED", category="Structure", severity=9,
+                    id="STR-NAMES-EMBEDDED", category="Structure",
+                    severity=PLAIN_ATTACHMENT_SEVERITY if all(
+                        is_plain_attachment(value, key) for key, value in embedded_files.items()
+                    ) else 9,
                     description=f"Embedded Files detected in Names: {sorted(list(embedded_files))}", location="NameTree"
                 ))
                 threats.extend(classify_embedded_files(embedded_files))
@@ -179,6 +185,56 @@ def payload_kind(filespec: dict):
     except Exception as e:
         logger.debug("Embedded payload inspection failed: %s", e)
     return None
+
+
+def is_plain_attachment(filespec, key="") -> bool:
+
+    try:
+        filespec = filespec.get_object() if hasattr(filespec, "get_object") else filespec
+        if not isinstance(filespec, dict):
+            return False
+
+        names = [pdf_str(filespec[field]) for field in ("/F", "/UF") if field in filespec]
+        names = [name for name in names if name]
+        if not names:
+            names = [str(key)]
+
+        extensions = set()
+        for name in names:
+            if any(ch in name for ch in BIDI_CONTROL_CHARS) or "." not in name:
+                return False
+            extensions.add(name.rsplit(".", 1)[-1].strip().lower())
+
+        if len(extensions) != 1:
+            return False
+        ext = extensions.pop()
+
+        ef = filespec["/EF"].get_object()
+        streams = [ef[field].get_object() for field in ef.keys()]
+        if not streams:
+            return False
+
+        for stream in streams:
+            data = stream.get_data()
+
+            if ext in PLAIN_IMAGE_MAGIC:
+                if not data.startswith(PLAIN_IMAGE_MAGIC[ext]):
+                    return False
+            elif ext in PLAIN_TEXT_EXTENSIONS:
+                if data.startswith((b"#!", b"%PDF")) or b"\x00" in data:
+                    return False
+                data.decode("utf-8")
+                lowered = data.lower()
+                if any(marker in lowered for marker in ACTIVE_MARKUP):
+                    return False
+            else:
+                return False
+
+        return True
+
+    except Exception as e:
+        logger.debug("Attachment could not be verified as plain: %s", e)
+        return False
 
 
 def classify_embedded_files(embedded_files: dict) -> list[Threat]:

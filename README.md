@@ -226,7 +226,7 @@ Each entry in `extracted_scripts` describes a script or payload recovered during
 
 | Status | Meaning                                                                          |
 | ------ | -------------------------------------------------------------------------------- |
-| `400`  | No file provided, or the file is not a `.pdf`                                    |
+| `400`  | No file provided, the file is empty, or it is not a PDF                          |
 | `413`  | File exceeds the 100 MB upload limit                                             |
 | `422`  | File rejected because analysis exceeded the memory limit (decompression bomb)    |
 | `500`  | Unexpected internal error during analysis                                        |

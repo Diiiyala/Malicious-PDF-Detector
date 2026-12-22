@@ -14,6 +14,7 @@ class ExtractedContent:
     filename: str = ""
     raw_binary: bytes = b""
     extracted_text: str = ""
+    text_is_raw: bool = False
     metadata_dict: Dict = field(default_factory=dict)
     extracted_urls: Set[str] = field(default_factory=set)
     embedded_scripts: List[Dict] = field(default_factory=list)

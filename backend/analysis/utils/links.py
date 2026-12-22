@@ -1,10 +1,10 @@
 import re
 from analysis.signatures import (
-    SHORTENERS, SUSPICIOUS_KEYWORDS, MALICIOUS_PARAMS,
+    SHORTENERS, SUSPICIOUS_KEYWORDS, MALICIOUS_PARAMS, PAGE_TEXT_GENERIC_WORDS,
     IP_PATTERN, URL_PATTERN, UNC_PATTERN, JS_URL_PATTERN,
 )
 
-def analyze_links(text):
+def analyze_links(text, page_text=False):
     findings = []
     indicators = {"network": False}
     current_found_urls = []
@@ -41,7 +41,15 @@ def analyze_links(text):
     for url in urls:
         c_url = url.strip('()<>[]"\'').lower()
         
-        if any(re.search(r'\b' + re.escape(x) + r'\b', c_url) for x in MALICIOUS_PARAMS):
+        base_url, _, query = c_url.partition("?")
+        matched = {
+            x for x in MALICIOUS_PARAMS
+            if re.search(r'\b' + re.escape(x) + r'\b', query)
+            or (not (page_text and x in PAGE_TEXT_GENERIC_WORDS)
+                and re.search(r'\b' + re.escape(x) + r'\b', base_url))
+        }
+
+        if matched:
             findings.append(f"ALERT: Suspicious link detected ({url})")
             indicators["network"] = True
             
