@@ -14,6 +14,13 @@ from analysis.signatures import (
 
 INLINE_STRING_WINDOW = 24
 
+MAX_LITERAL_BYTES = 8192
+MAX_LITERAL_SCAN_BYTES = 8 * 1024 * 1024
+STRUCTURAL_CHECK_COST = 160
+TRUNCATED_PREVIEW_CHARS = 200
+
+LITERAL_TOKEN_PATTERN = re.compile(rb'\\.|[()]', re.DOTALL)
+
 
 def analyze_binary(content: ExtractedContent, aggregator=None) -> list[Threat]:
     threats = []
@@ -195,47 +202,11 @@ def detect_pdf_context(file_content, position):
 
     return detected or ["/Unknown"]
 
-def extract_pdf_literal_string(data: bytes, start_pos: int) -> str | None:
+def decode_pdf_literal(raw: bytes) -> str:
+    value = raw.decode("utf-8", errors="ignore").strip()
+    value = decode_pdf_octal(value)
+    return decode_pdf_hex_names(value)
 
-    depth = 1
-    escaped = False
-    result = bytearray()
-
-    for i in range(start_pos, len(data)):
-        c = data[i]
-
-        if escaped:
-            result.append(c)
-            escaped = False
-            continue
-
-        if c == ord('\\'):
-            escaped = True
-            result.append(c)
-            continue
-
-        if c == ord('('):
-            depth += 1
-            result.append(c)
-            continue
-
-        if c == ord(')'):
-            depth -= 1
-            if depth == 0:
-                break
-            result.append(c)
-            continue
-
-        result.append(c)
-
-    try:
-        value = result.decode("utf-8", errors="ignore").strip()
-        value = decode_pdf_octal(value)
-        value = decode_pdf_hex_names(value)
-        return value
-    
-    except Exception:
-        return None
 
 def is_valid_ip(text: str) -> bool:
     try:
@@ -251,55 +222,82 @@ def contains_ip(text: str) -> bool:
             return True
     return False
 
-def extract_pdf_literal_raw(data: bytes, start_pos: int) -> bytes:
+def extract_pdf_literal_raw(data: bytes, start_pos: int) -> tuple[bytes, bool]:
 
+    end = min(len(data), start_pos + MAX_LITERAL_BYTES)
     depth = 1
-    escaped = False
-    result = bytearray()
 
-    for i in range(start_pos, len(data)):
-        c = data[i]
-
-        if escaped:
-            result.append(c)
-            escaped = False
-            continue
-
-        if c == 0x5C:            # backslash
-            escaped = True
-            result.append(c)
-            continue
-
-        if c == 0x28:            # (
+    for token in LITERAL_TOKEN_PATTERN.finditer(data, start_pos, end):
+        if token.group() == b"(":
             depth += 1
-            result.append(c)
-            continue
-
-        if c == 0x29:            # )
+        elif token.group() == b")":
             depth -= 1
             if depth == 0:
-                break
-            result.append(c)
-            continue
+                return data[start_pos:token.start()], False
 
-        result.append(c)
+    return data[start_pos:end], end < len(data)
 
-    return bytes(result)
+
+class LiteralScan:
+
+    def __init__(self, data: bytes, pattern: bytes):
+        self.data = data
+        self.pattern = pattern
+        self.truncated = False
+        self.budget_exhausted = False
+
+    def __iter__(self):
+        budget = MAX_LITERAL_SCAN_BYTES
+
+        for match in re.finditer(self.pattern, self.data):
+            if budget <= 0:
+                self.budget_exhausted = True
+                return
+
+            budget -= STRUCTURAL_CHECK_COST
+            if not is_structural_match(self.data, match.start()):
+                continue
+
+            raw, truncated = extract_pdf_literal_raw(self.data, match.end())
+            budget -= len(raw)
+            self.truncated = self.truncated or truncated
+            yield raw, truncated
+
+    def limit_threats(self, key: str) -> list[Threat]:
+        threats = []
+
+        if self.truncated:
+            threats.append(Threat(
+                id="BIN-LITERAL-LONG", category="Binary Structure", severity=9,
+                description=f"Unterminated or oversized {key} string (only the first {MAX_LITERAL_BYTES} bytes were analyzed)",
+                location="Raw Binary"
+            ))
+
+        if self.budget_exhausted:
+            threats.append(Threat(
+                id="BIN-SCAN-LIMIT", category="Binary Structure", severity=10,
+                description=f"Excessive {key} strings, scan limit reached and the rest were not analyzed (Potential Denial of Service)",
+                location="Raw Binary"
+            ))
+
+        return threats
+
+
+def preview(value: str, truncated: bool) -> str:
+    return value[:TRUNCATED_PREVIEW_CHARS] + "..." if truncated else value
 
 
 def extract_hidden_uris(file_content: bytes) -> list[Threat]:
     threats = []
 
-    for match in re.finditer(rb'/URI\s*\(', file_content):
-        if not is_structural_match(file_content, match.start()):
-            continue
+    scan = LiteralScan(file_content, rb'/URI\s*\(')
 
-        uri = extract_pdf_literal_string(file_content, match.end())
+    for raw_value, truncated in scan:
+        uri = decode_pdf_literal(raw_value)
 
         if not uri:
             continue
 
-        raw_value = extract_pdf_literal_raw(file_content, match.end())
         uri_lower = uri.lower()
         suspicious = (any(k in uri_lower for k in SUSPICIOUS_URI_KEYWORDS) or contains_ip(uri))
         obfuscated = bool(OCTAL_ESCAPE.search(raw_value) or HEX_ESCAPE.search(raw_value))
@@ -308,15 +306,17 @@ def extract_hidden_uris(file_content: bytes) -> list[Threat]:
             threats.append(Threat(
                 id="URI-OBFUSCATED", category="Network / Links",
                 severity=10 if suspicious else 9,
-                description=f"Obfuscated URI detected (escaped encoding decodes to '{uri}')",
+                description=f"Obfuscated URI detected (escaped encoding decodes to '{preview(uri, truncated)}')",
                 location="Raw Binary"
             ))
 
         elif suspicious:
             threats.append(Threat(
                 id="URI-DETECTED", category="Network / Links", severity=8,
-                description=f"Suspicious URI detected ('{uri}')", location="Raw Binary"
+                description=f"Suspicious URI detected ('{preview(uri, truncated)}')", location="Raw Binary"
             ))
+
+    threats.extend(scan.limit_threats("/URI"))
 
     for match in re.finditer(rb'/URI\s*<([0-9A-Fa-f]+)>', file_content):
         if not is_structural_match(file_content, match.start()):
@@ -343,11 +343,10 @@ def extract_hidden_uris(file_content: bytes) -> list[Threat]:
 def extract_embedded_paths(file_content) -> list[Threat]:
     threats = []
 
-    for match in re.finditer(rb'/F\s*\(', file_content):
-        if not is_structural_match(file_content, match.start()):
-            continue
+    scan = LiteralScan(file_content, rb'/F\s*\(')
 
-        path = extract_pdf_literal_string(file_content, match.end())
+    for raw_value, truncated in scan:
+        path = decode_pdf_literal(raw_value)
 
         if not path: continue
         if "endstream" in path.lower() or "endobj" in path.lower(): continue
@@ -359,7 +358,7 @@ def extract_embedded_paths(file_content) -> list[Threat]:
             or contains_ip(path)
         )
 
-        very_long = len(path) > 500
+        very_long = len(path) > 500 and not truncated
 
         if suspicious or very_long:
             severity = 11
@@ -369,7 +368,8 @@ def extract_embedded_paths(file_content) -> list[Threat]:
 
             threats.append(Threat(
                 id="BIN-REMOTE-PATH", category="Binary Discovery", severity=severity,
-                description=f"Remote path detected (/F) ('{path}')", location="Raw Binary"
+                description=f"Remote path detected (/F) ('{preview(path, truncated)}')", location="Raw Binary"
             ))
 
+    threats.extend(scan.limit_threats("/F"))
     return threats

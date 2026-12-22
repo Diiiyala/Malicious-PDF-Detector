@@ -1,7 +1,7 @@
-import logging, re
+import logging
 from analysis.utils.models import ExtractedContent
 from analysis.utils.text_extractor import extract_text_and_visuals
-from analysis.detectors.binary import extract_pdf_literal_string
+from analysis.detectors.binary import LiteralScan, decode_pdf_literal
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +26,8 @@ def extract_all_data(reader, raw_file_content, filename) -> ExtractedContent:
             content.extracted_text = ""
         
     # 3. URI
-    for match in re.finditer(rb'/URI\s*\(', raw_file_content):
-        uri = extract_pdf_literal_string(raw_file_content, match.end())
+    for raw_uri, _ in LiteralScan(raw_file_content, rb'/URI\s*\('):
+        uri = decode_pdf_literal(raw_uri)
         if uri:
             content.extracted_urls.add(uri)
     
