@@ -21,6 +21,8 @@ TRUNCATED_PREVIEW_CHARS = 200
 
 LITERAL_TOKEN_PATTERN = re.compile(rb'\\.|[()]', re.DOTALL)
 
+OPEN_ACTION_NAME = re.compile(rb"/OpenAction(?![A-Za-z0-9])", re.IGNORECASE)
+
 
 def analyze_binary(content: ExtractedContent, aggregator=None) -> list[Threat]:
     threats = []
@@ -42,7 +44,12 @@ def analyze_binary(content: ExtractedContent, aggregator=None) -> list[Threat]:
 
     scan_view = decode_name_escapes(file_content)
 
+    single_open_action = len(OPEN_ACTION_NAME.findall(scan_view)) == 1
+
     for pattern, (desc, severity, t_id) in STRUCTURE_PATTERNS.items():
+        if t_id == "BIN-STR-OPEN" and content.has_plain_open_action and single_open_action:
+            continue
+
         if any(is_structural_match(scan_view, m.start())
                for m in re.finditer(pattern, scan_view, re.IGNORECASE)):
             threats.append(Threat(

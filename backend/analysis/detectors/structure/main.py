@@ -3,7 +3,7 @@ from analysis.utils.models import ExtractedContent, Threat
 from analysis.detectors.structure.header import analyze_header
 from analysis.detectors.structure.catalog import analyze_catalog
 from analysis.detectors.structure.names import analyze_names
-from analysis.detectors.structure.actions import perform_action_analysis
+from analysis.detectors.structure.actions import perform_action_analysis, has_plain_open_action
 from analysis.detectors.structure.streams import analyze_streams_and_objects
 from analysis.detectors.structure.evasion import (
     analyze_dict_evasion,
@@ -42,6 +42,8 @@ def analyze_structure(content: ExtractedContent, reader, aggregator=None) -> lis
 
     if root is None:
         content.incomplete_modules.add("structure")
+
+    content.has_plain_open_action = has_plain_open_action(root)
 
     threats += analyze_catalog(root, aggregator, content.incomplete_modules)
     threats += analyze_names(root, content.incomplete_modules)

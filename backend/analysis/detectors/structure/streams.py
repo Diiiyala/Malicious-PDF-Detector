@@ -3,6 +3,9 @@ from pypdf.errors import LimitReachedError
 from analysis.utils.models import Threat
 from analysis.detectors.structure.collector import ThreatCollector
 from analysis.detectors.content import scan_text
+from analysis.detectors.structure.names import (
+    PLAIN_ATTACHMENT_SEVERITY, classify_embedded_files, is_plain_attachment,
+)
 from analysis.signatures import SUSPICIOUS_STREAM_FILTERS, AA_SILENT_TRIGGERS
 
 logger = logging.getLogger(__name__)
@@ -130,9 +133,25 @@ def analyze_streams_and_objects(reader, aggregator=None, raw_binary=b"", incompl
 
                 # 3. Remote Resource References
                 if "/F" in obj:
-                    if obj.get("/Subtype") == "/Image" or "/FS" in obj:
-                        f_val = obj.get("/F")
+                    f_val = obj.get("/F")
+                    if hasattr(f_val, "get_object"): f_val = f_val.get_object()
+
+                    attachment = None
+                    if isinstance(f_val, int) and "/FS" in obj:
+                        f_val = obj.get("/FS")
                         if hasattr(f_val, "get_object"): f_val = f_val.get_object()
+                        if isinstance(f_val, dict) and "/EF" in f_val:
+                            attachment = f_val
+
+                    if attachment is not None:
+                        name = str(attachment.get("/UF") or attachment.get("/F") or "Unnamed")
+                        severity = PLAIN_ATTACHMENT_SEVERITY if is_plain_attachment(attachment) else 9
+                        add_threat("STR-ANNOT-EMBEDDED", severity, f"Embedded file attached to a page: '{name}'", location_label)
+                        for t in classify_embedded_files({name: attachment}):
+                            t.location = location_label
+                            threats.append(t)
+
+                    elif obj.get("/Subtype") == "/Image" or "/FS" in obj:
                         f_path = str(f_val.get("/F")) if isinstance(f_val, dict) and "/F" in f_val else str(f_val)
                         add_threat("STR-OBJ-REMOTE-RES", 12, f"Remote resource reference detected (Path: {f_path})", location_label)
 

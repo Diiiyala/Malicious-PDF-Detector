@@ -167,7 +167,7 @@ SYSTEM_THREATS = {
 
 STRUCTURE_PATTERNS = {
     rb"/AA\s*<<\s*/O": ("Silent page trigger (/O or /C)", 12, "BIN-STR-SILENT"),
-    rb"/OpenAction(?!\s*\[\s*(?:\d+\s+\d+\s+R|\d+)\s+/(?:XYZ|Fit)[A-Za-z]*\b)": ("Automatic execution trigger (/OpenAction)", 10, "BIN-STR-OPEN"),
+    rb"/OpenAction(?!\s*\[\s*(?:\d+\s+\d+\s+R|\d+)\s*/(?:XYZ|Fit)[A-Za-z]*\b)": ("Automatic execution trigger (/OpenAction)", 10, "BIN-STR-OPEN"),
     rb"/Launch": ("Annotation (/Launch)", 10, "BIN-STR-LAUNCH")
 }
 

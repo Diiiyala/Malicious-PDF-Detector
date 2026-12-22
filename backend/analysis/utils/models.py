@@ -24,4 +24,5 @@ class ExtractedContent:
     visual_anomalies: List[Dict] = field(default_factory=list)
     image_only_pages: List[int] = field(default_factory=list)
     has_malformed_pages_tree: bool = False
+    has_plain_open_action: bool = False
     incomplete_modules: Set[str] = field(default_factory=set)

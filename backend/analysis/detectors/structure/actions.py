@@ -33,6 +33,23 @@ def is_plain_destination(obj) -> bool:
     return isinstance(obj, str)  # named destination
 
 
+def is_plain_navigation(action) -> bool:
+    if is_plain_destination(action):
+        return True
+
+    return (isinstance(action, dict)
+            and str(action.get("/S")) in NAVIGATION_ACTIONS
+            and "/Next" not in action)
+
+
+def has_plain_open_action(root) -> bool:
+    try:
+        return bool(root) and "/OpenAction" in root and is_plain_navigation(root["/OpenAction"].get_object())
+    except Exception as e:
+        logger.debug("OpenAction could not be resolved: %s", e)
+        return False
+
+
 def perform_action_analysis(reader, root, aggregator=None, conflicting_targets=None,
                             obfuscated_names=None, merged_names=None, incomplete=None) -> list[Threat]:
     collector = ThreatCollector("Action/Trigger")
@@ -97,12 +114,7 @@ def perform_action_analysis(reader, root, aggregator=None, conflicting_targets=N
             try:
                 oa_obj = root["/OpenAction"].get_object()
 
-                if is_plain_destination(oa_obj):
-                    action_traced = True
-
-                elif (isinstance(oa_obj, dict) and "/S" in oa_obj
-                      and str(oa_obj.get("/S")) in NAVIGATION_ACTIONS
-                      and "/Next" not in oa_obj):
+                if is_plain_navigation(oa_obj):
                     action_traced = True
 
                 elif isinstance(oa_obj, dict) and "/S" in oa_obj:
