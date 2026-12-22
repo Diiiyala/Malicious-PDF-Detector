@@ -730,7 +730,7 @@ function App() {
                   <Icon.shieldCheck className="w-11 h-11" />
                 </div>
                 <h2 className="relative text-3xl font-display font-bold text-[#0B8479] mb-3">
-                  {isAr ? 'الملف آمن تماماً' : 'File is completely safe'}
+                  {isAr ? 'لا توجد مؤشرات خطرة' : 'No Risky Indicators'}
                 </h2>
                 <p className="relative text-ink-2 max-w-xl mx-auto">
                   {isAr ? 'لم يتم العثور على أي تهديدات أو أنماط مشبوهة داخل هذا الملف.' : 'No threats or suspicious patterns were found in this file.'}
