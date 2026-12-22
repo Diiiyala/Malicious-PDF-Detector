@@ -743,7 +743,7 @@ function App() {
                 )}
               </div>
             ) : (
-              <div className="grid md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Verdict + score tiles */}
                 {(() => {
                   const t = tones[scanResult.status] || tones.danger;
@@ -802,7 +802,7 @@ function App() {
                         role="tab"
                         aria-selected={resultTab === tb.k}
                         onClick={() => setResultTab(tb.k)}
-                        className={`flex items-center gap-2 px-4 py-3 -mb-px font-semibold whitespace-nowrap border-b-[3px] transition-colors ${resultTab === tb.k ? 'text-ink border-brand' : 'text-ink-3 border-transparent hover:text-ink'}`}
+                        className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-3 -mb-px text-sm sm:text-base font-semibold whitespace-nowrap border-b-[3px] transition-colors ${resultTab === tb.k ? 'text-ink border-brand' : 'text-ink-3 border-transparent hover:text-ink'}`}
                       >
                         {isAr ? tb.ar : tb.en}
                         {tb.n !== null && <span className="font-mono text-xs bg-white border border-line rounded-full px-2 leading-5">{tb.n}</span>}
